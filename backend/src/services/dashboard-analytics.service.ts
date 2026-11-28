@@ -24,6 +24,7 @@ import {
   reconcilePartnerObligations,
   roundMoney,
   summarizePartnerCosts,
+  withConfirmedCodCollections,
   type FinanceOrder,
   type PartnerObligation
 } from "./financial-reporting.logic.js";
@@ -278,7 +279,7 @@ export async function getDashboardAnalytics(startValue?: unknown, endValue?: unk
     WalletModel.find({ userType: { $in: ["TAILOR", "DELIVERY_PARTNER"] }, balance: { $gt: 0 } }).select("userId userType balance").lean(),
     TailorModel.find({ verificationStatus: { $in: ["PENDING", "VERIFIED", "REJECTED", "REUPLOAD_REQUIRED"] } }).select("_id userId shopName isAvailable verificationStatus verification.personal.name verification.idVerification.facePhotoUrl rating createdAt").lean(),
     DeliveryPartnerModel.find({ verificationStatus: { $in: ["PENDING", "VERIFIED", "REJECTED", "REUPLOAD_REQUIRED"] } }).select("_id userId isAvailable verificationStatus verification.personal.gender verification.identity.facePhotoUrl rating createdAt").lean(),
-    DeliveryRequestModel.find().select("_id taskId orderId type batchId assignedDeliveryPartnerId taskStatus finalPayout deliveredAt cashCollectionRequired cashCollected cashCollectedAt").lean(),
+    DeliveryRequestModel.find().select("_id taskId orderId type batchId assignedDeliveryPartnerId taskStatus finalPayout deliveredAt paymentMethod totalAmount cashCollectionRequired cashCollected cashCollectedAt").lean(),
     DeliveryBatchModel.find().select("batchId deliveryPartnerId status finalPayout").lean(),
     MeasurementVisitModel.find().select("_id requestId assignedTailorId status visitPayout submittedAt updatedAt").lean(),
     RealizedFinanceAdjustmentModel.find().select("orderId collectedAmount stitchingCost measurementCost deliveryCost packagingCost updatedAt updatedBy").lean(),
@@ -385,8 +386,7 @@ export async function getDashboardAnalytics(startValue?: unknown, endValue?: unk
     .filter((task: any) => task.cashCollectionRequired && task.cashCollected)
     .map((task: any) => String(task.orderId)));
   const tailoringRequestsById = new Map(tailoringRequests.map((request: any) => [String(request._id), request]));
-  const paymentCollections = buildPaymentCollections(
-    payments.map((payment: any) => ({
+  const paymentInputs = payments.map((payment: any) => ({
       id: String(payment._id),
       orderId: String(payment.orderId),
       method: String(payment.method ?? "UNKNOWN"),
@@ -404,7 +404,21 @@ export async function getDashboardAnalytics(startValue?: unknown, endValue?: unk
       refundedAt: payment.refundedAt,
       createdAt: payment.createdAt,
       updatedAt: payment.updatedAt
-    })),
+    }));
+  const confirmedCodDeliveries = deliveryRequests.map((task: any) => ({
+    id: String(task._id),
+    orderId: String(task.orderId),
+    type: String(task.type ?? ""),
+    paymentMethod: task.paymentMethod,
+    cashCollectionRequired: Boolean(task.cashCollectionRequired),
+    cashCollected: Boolean(task.cashCollected),
+    cashCollectedAt: task.cashCollectedAt,
+    deliveredAt: task.deliveredAt,
+    totalAmount: task.totalAmount == null ? undefined : Number(task.totalAmount)
+  }));
+  const collectedPaymentInputs = withConfirmedCodCollections(paymentInputs, confirmedCodDeliveries);
+  const paymentCollections = buildPaymentCollections(
+    collectedPaymentInputs,
     financeOrdersById,
     current
   );
@@ -586,7 +600,14 @@ export async function getDashboardAnalytics(startValue?: unknown, endValue?: unk
     );
     const activeTasks = deliveryRequests.filter((task: any) => String(task.orderId) === order.id && String(task.taskStatus) !== "cancelled");
     const missing: string[] = [];
-    if (!paymentOrderIds.has(order.id)) missing.push("customer collection");
+    if (!paymentOrderIds.has(order.id)) {
+      missing.push("customer collection");
+      financeExceptions.push({
+        type: "COMPLETED_WITHOUT_CONFIRMED_COLLECTION",
+        orderId: order.id,
+        message: "Completed order has no paid payment or confirmed final-delivery cash collection; Gross Paid cannot include it."
+      });
+    }
     if (!stitchingRows.length) missing.push("stitching cost");
     if (measurementCostIncurred && !measurementRows.length) missing.push("measurement cost");
     if (!activeTasks.length || deliveryRows.length !== activeTasks.length) missing.push("finalized delivery cost");
@@ -650,11 +671,9 @@ export async function getDashboardAnalytics(startValue?: unknown, endValue?: unk
     averageOrderValue: paymentCollections.summary.paidOrders ? roundMoney(paymentCollections.summary.grossPaid / paymentCollections.summary.paidOrders) : 0
   };
   const previousPaymentCollections = previous ? buildPaymentCollections(
-    payments.map((payment: any) => ({
-      id: String(payment._id), orderId: String(payment.orderId), method: String(payment.method ?? "UNKNOWN"), status: String(payment.status ?? "UNKNOWN"),
-      amount: Number(payment.amount ?? 0), providerRef: payment.providerRef, paidAt: payment.paidAt, refundedAt: payment.refundedAt,
-      createdAt: payment.createdAt, updatedAt: payment.updatedAt
-    })), financeOrdersById, previous
+    collectedPaymentInputs,
+    financeOrdersById,
+    previous
   ) : null;
   const previousFinance = previousPaymentCollections?.summary ?? null;
   const currentRealizedRecords = realizedRecords.filter((record) => inPeriod(record.completedAt, current));

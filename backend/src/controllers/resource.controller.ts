@@ -4261,8 +4261,8 @@ export async function listAdminAssignmentCandidatesController(req: Request, res:
   }).parse(req.query);
   const origin = await resolveAdminDistanceOrigin(input);
   const profiles = input.role === "TAILOR"
-    ? await TailorModel.find({}).lean()
-    : await DeliveryPartnerModel.find({}).lean();
+    ? await TailorModel.find({ verificationStatus: "VERIFIED" }).lean()
+    : await DeliveryPartnerModel.find({ verificationStatus: "VERIFIED" }).lean();
   const resolved = await Promise.all(profiles.map(async (profile: any) => {
     const address = profileAddress(profile);
     const point = input.role === "TAILOR"

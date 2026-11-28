@@ -26,6 +26,18 @@ export type PaymentInput = {
   updatedAt?: Date;
 };
 
+export type ConfirmedCodDelivery = {
+  id: string;
+  orderId: string;
+  type: string;
+  paymentMethod?: string;
+  cashCollectionRequired: boolean;
+  cashCollected: boolean;
+  cashCollectedAt?: Date;
+  deliveredAt?: Date;
+  totalAmount?: number;
+};
+
 export type PaymentCollectionRow = {
   key: string;
   paymentId: string;
@@ -109,6 +121,35 @@ export function paymentDedupeKey(payment: PaymentInput) {
   const method = String(payment.method ?? "").toUpperCase();
   if (method === "COD") return `cod:${payment.orderId}`;
   return `fallback:${payment.orderId}:${method}:${roundMoney(payment.amount)}`;
+}
+
+export function withConfirmedCodCollections(payments: PaymentInput[], deliveries: ConfirmedCodDelivery[]) {
+  const recordedCodOrders = new Set(payments
+    .filter((payment) => String(payment.method).toUpperCase() === "COD" && ["PAID", "REFUNDED"].includes(String(payment.status).toUpperCase()))
+    .map((payment) => payment.orderId));
+  const confirmedByOrder = new Map<string, ConfirmedCodDelivery>();
+  deliveries.forEach((delivery) => {
+    if (!["tailor_to_customer", "darji_to_customer"].includes(delivery.type)
+      || String(delivery.paymentMethod).toUpperCase() !== "COD"
+      || !delivery.cashCollectionRequired || !delivery.cashCollected
+      || !Number.isFinite(delivery.totalAmount) || Number(delivery.totalAmount) <= 0
+      || !(validDate(delivery.cashCollectedAt) ?? validDate(delivery.deliveredAt))) return;
+    const previous = confirmedByOrder.get(delivery.orderId);
+    const collectedAt = validDate(delivery.cashCollectedAt) ?? validDate(delivery.deliveredAt)!;
+    const previousAt = previous && (validDate(previous.cashCollectedAt) ?? validDate(previous.deliveredAt));
+    if (!previousAt || collectedAt > previousAt) confirmedByOrder.set(delivery.orderId, delivery);
+  });
+  const inferred = [...confirmedByOrder.values()]
+    .filter((delivery) => !recordedCodOrders.has(delivery.orderId))
+    .map((delivery): PaymentInput => ({
+      id: `confirmed-cod:${delivery.id}`,
+      orderId: delivery.orderId,
+      method: "COD",
+      status: "PAID",
+      amount: Number(delivery.totalAmount),
+      paidAt: validDate(delivery.cashCollectedAt) ?? validDate(delivery.deliveredAt)
+    }));
+  return [...payments, ...inferred];
 }
 
 export function buildPaymentCollections(

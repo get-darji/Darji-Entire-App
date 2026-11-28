@@ -1978,7 +1978,7 @@ export function AdminPortal() {
   const { analytics, dashboardAnalytics, me, orders, tailoringRequests, deliveryRequests, deliveryBatches, tailors, partners, users, payments, coupons, tickets } = dashboardData;
   const measurementVisits = measurementVisitsQuery.data ?? [];
   
-  const normalizedTailoringRequests: Order[] = tailoringRequests.map((request) => normalizeTailoringRequestForAdmin(request, partners));
+  const normalizedTailoringRequests: Order[] = tailoringRequests.map((request) => normalizeTailoringRequestForAdmin(request, partners, tailors));
 
   const allOrders = [...orders, ...normalizedTailoringRequests];
   const dashboardPeriodBounds = getDashboardPeriodBounds(dashboardPeriod, dashboardFromMonth, dashboardToMonth);
@@ -4169,7 +4169,7 @@ export function AdminPortal() {
             setActiveSection("measurements");
             return;
           }
-          const detail = link.source === "ORDER" ? await getOrderById(link.id) : normalizeTailoringRequestForAdmin(await getTailoringRequestById(link.id), partners);
+          const detail = link.source === "ORDER" ? await getOrderById(link.id) : normalizeTailoringRequestForAdmin(await getTailoringRequestById(link.id), partners, tailors);
           setTailorDetail(null);
           openOrderDetail(detail, "overview");
         }}
@@ -4245,7 +4245,7 @@ export function AdminPortal() {
           try {
             const detail = profileOrder.source === "ORDER"
               ? await getOrderById(profileOrder.id)
-              : normalizeTailoringRequestForAdmin(await getTailoringRequestById(profileOrder.id), partners);
+              : normalizeTailoringRequestForAdmin(await getTailoringRequestById(profileOrder.id), partners, tailors);
             setUserDetail(null);
             setOrderDetailFocus("overview");
             setOrderDetail(detail);
@@ -10246,9 +10246,10 @@ function getCustomerDisplayName(user?: BasicUser | AdminUser | null) {
   return getUserDisplayName(user, "Customer");
 }
 
-function normalizeTailoringRequestForAdmin(request: TailoringRequest, partners: DeliveryPartnerProfile[]): Order {
+function normalizeTailoringRequestForAdmin(request: TailoringRequest, partners: DeliveryPartnerProfile[], tailors: TailorProfile[] = []): Order {
   const pickupPartner = partners.find((partner) => partner.id === request.pickupPartnerId || partner.id === request.assignedDeliveryBoyId) ?? null;
   const deliveryPartner = partners.find((partner) => partner.id === request.deliveryPartnerId) ?? null;
+  const assignedTailor = tailors.find((tailor) => tailor.id === request.assignedTailorId) ?? null;
   const orderStatusMap: Record<string, string> = {
     completed: "DELIVERED", cancelled: "CANCELLED", ready_for_delivery: "READY",
     received_by_tailor: "AT_TAILOR", picked_up_from_customer: "CLOTH_PICKED",
@@ -10285,10 +10286,10 @@ function normalizeTailoringRequestForAdmin(request: TailoringRequest, partners: 
     orderNumber: formatCustomerRequestId(request.id),
     customerId: request.customerId,
     customer: request.customer,
-    tailorId: request.selectedQuote?.tailor?.id ?? request.assignedTailorId,
+    tailorId: request.assignedTailorId ?? request.selectedQuote?.tailor?.id,
     pickupPartnerId: request.pickupPartnerId ?? request.assignedDeliveryBoyId,
     deliveryPartnerId: request.deliveryPartnerId,
-    tailor: request.selectedQuote?.tailor || request.ownQuote?.tailor || null,
+    tailor: assignedTailor || request.selectedQuote?.tailor || request.ownQuote?.tailor || null,
     pickupPartner,
     deliveryPartner,
     status: mappedStatus.toUpperCase(),

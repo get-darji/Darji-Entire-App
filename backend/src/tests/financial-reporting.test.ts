@@ -7,6 +7,7 @@ import {
   buildPaymentCollections,
   reconcilePartnerObligations,
   summarizePartnerCosts,
+  withConfirmedCodCollections,
   type FinanceOrder,
   type PartnerObligation
 } from "../services/financial-reporting.logic.js";
@@ -45,6 +46,35 @@ test("3. completed COD with confirmed collection is included and remittance rema
   const report = buildPaymentCollections([payment({ method: "COD", providerRef: undefined })], new Map([["order-1", order("order-1", "completed", "2026-01-12T00:00:00Z")]]), jan);
   assert.equal(report.summary.grossPaid, 500);
   assert.equal(report.periodRows[0].codRemittanceStatus, "COLLECTED_UNRECONCILED");
+});
+
+test("confirmed final-delivery COD is counted when its payment record is missing or still pending", () => {
+  const orders = new Map([["order-1", order("order-1", "completed", "2026-01-12T00:00:00Z")]]);
+  const deliveries = [{
+    id: "delivery-1", orderId: "order-1", type: "tailor_to_customer", paymentMethod: "COD",
+    cashCollectionRequired: true, cashCollected: true, cashCollectedAt: new Date("2026-01-12T10:00:00Z"), totalAmount: 150
+  }];
+  const missingPayment = buildPaymentCollections(withConfirmedCodCollections([], deliveries), orders, jan);
+  const pendingPayment = buildPaymentCollections(withConfirmedCodCollections([payment({ method: "COD", status: "PENDING", amount: 150 })], deliveries), orders, jan);
+  assert.equal(missingPayment.summary.grossPaid, 150);
+  assert.equal(pendingPayment.summary.grossPaid, 150);
+  assert.equal(pendingPayment.periodRows.length, 1);
+  assert.equal(pendingPayment.periodRows[0].paymentId, "confirmed-cod:delivery-1");
+});
+
+test("confirmed COD delivery does not duplicate paid or refunded payments or unconfirmed cash", () => {
+  const orders = new Map([["order-1", order("order-1", "completed", "2026-01-12T00:00:00Z")]]);
+  const delivery = {
+    id: "delivery-1", orderId: "order-1", type: "tailor_to_customer", paymentMethod: "COD",
+    cashCollectionRequired: true, cashCollected: true, cashCollectedAt: new Date("2026-01-12T10:00:00Z"), totalAmount: 150
+  };
+  const paid = buildPaymentCollections(withConfirmedCodCollections([payment({ method: "COD", amount: 150, providerRef: undefined })], [delivery]), orders, jan);
+  const refunded = buildPaymentCollections(withConfirmedCodCollections([payment({ method: "COD", status: "REFUNDED", amount: 150, providerRef: undefined, refundedAt: new Date("2026-01-13T10:00:00Z") })], [delivery]), orders, jan);
+  const unconfirmed = withConfirmedCodCollections([], [{ ...delivery, cashCollected: false }]);
+  assert.equal(paid.summary.grossPaid, 150);
+  assert.equal(paid.periodRows.length, 1);
+  assert.equal(refunded.summary.grossPaid, 0);
+  assert.equal(unconfirmed.length, 0);
 });
 
 test("4. incomplete-order wallet credit is excluded from completed-order reporting", () => {
