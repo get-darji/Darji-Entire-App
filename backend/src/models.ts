@@ -264,6 +264,8 @@ const orderSchema = new Schema(
     batchId: { type: String, index: true },
     assignedDeliveryBoyId: { type: String, index: true },
     status: { type: String, enum: orderStatuses, default: "ORDER_PLACED", index: true },
+    cancelledAt: Date,
+    cancellationReason: String,
     paymentMethod: { type: String, enum: paymentMethods, required: true },
     paymentStatus: { type: String, enum: paymentStatuses, default: "PENDING" },
     subtotal: { type: Number, required: true },

@@ -771,7 +771,7 @@ export async function assignOrder(payload: { orderId: string; tailorId?: string;
   return unwrap<Order>(api.patch(`/orders/${orderId}/assign`, body));
 }
 
-export async function updateOrderStatus(payload: { orderId: string; status: string }) {
+export async function updateOrderStatus(payload: { orderId: string; status: string; cancellationReason?: string }) {
   const { orderId, ...body } = payload;
   return unwrap<Order>(api.patch(`/orders/${orderId}/status`, body));
 }
@@ -812,8 +812,17 @@ export async function updateTailoringMeasurementBypass(requestId: string, allowe
   return unwrap<TailoringRequest>(api.patch(`/admin/tailoring-requests/${requestId}/measurement-bypass`, { allowed, reason }));
 }
 
-export async function cancelTailoringRequest(requestId: string) {
-  return unwrap<TailoringRequest>(api.post(`/tailoring-requests/${requestId}/cancel`, { reason: "Cancelled by admin" }));
+export async function cancelTailoringRequest(requestId: string, reason: string) {
+  return unwrap<TailoringRequest>(api.post(`/tailoring-requests/${requestId}/cancel`, { reason }));
+}
+
+export async function updateCancellationReason(order: Order, reason: string) {
+  const path = order.request ? `/admin/tailoring-requests/${order.request.id ?? order.id}/cancellation-reason` : `/admin/orders/${order.id}/cancellation-reason`;
+  return unwrap<Order | TailoringRequest>(api.patch(path, { reason }));
+}
+
+export async function updateTailoringCancellationReason(requestId: string, reason: string) {
+  return unwrap<TailoringRequest>(api.patch(`/admin/tailoring-requests/${requestId}/cancellation-reason`, { reason }));
 }
 
 export async function markPaymentPaid(payload: { paymentId: string; providerRef?: string }) {

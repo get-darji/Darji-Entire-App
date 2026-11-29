@@ -634,6 +634,17 @@ export async function updateOrderStatusController(req: Request, res: Response) {
   res.json({ data: order });
 }
 
+export async function updateAdminOrderCancellationReasonController(req: Request, res: Response) {
+  const { reason } = z.object({ reason: z.string().trim().min(1).max(300) }).parse(req.body);
+  const order = await OrderModel.findOneAndUpdate(
+    { _id: String(req.params.id), status: "CANCELLED" },
+    { $set: { cancellationReason: reason }, $push: { timelineEvents: { status: "CANCELLED", description: `Cancellation reason updated: ${reason}`, timestamp: new Date(), userId: req.user!.id, userName: req.user!.role } } },
+    { returnDocument: "after" }
+  );
+  if (!order) throw new AppError(404, "Cancelled order not found");
+  res.json({ data: await getOrder(order.id, req.user!) });
+}
+
 export async function assignOrderController(req: Request, res: Response) {
   const order = await assignOrder(String(req.params.id), req.body, req.user!);
   res.json({ data: order });

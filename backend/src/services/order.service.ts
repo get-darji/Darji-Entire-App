@@ -489,13 +489,17 @@ export async function updateOrderStatus(orderId: string, payload: unknown, actor
   }
 
   const data: Record<string, unknown> = { status: input.status };
+  if (input.status === "CANCELLED" && input.cancellationReason) {
+    data.cancellationReason = input.cancellationReason;
+    data.cancelledAt = new Date();
+  }
   if (input.status === "CLOTH_PICKED" && input.imageUrl) data.pickupImageUrl = input.imageUrl;
   if (input.status === "READY" && input.imageUrl) data.finalImageUrl = input.imageUrl;
   if (input.status === "DELIVERED" && input.imageUrl) data.deliveryProofUrl = input.imageUrl;
 
   const timelineEvent = {
     status: input.status,
-    description: input.note?.trim().slice(0, 500) || `Order status changed to ${input.status}`,
+    description: input.status === "CANCELLED" && input.cancellationReason ? `Order cancelled: ${input.cancellationReason}` : input.note?.trim().slice(0, 500) || `Order status changed to ${input.status}`,
     timestamp: new Date(),
     userId: actor.id,
     userName: actor.role // Assuming role is available, otherwise could fetch name

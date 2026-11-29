@@ -72,6 +72,7 @@ export const createOrderSchema = z.object({
 export const updateOrderStatusSchema = z.object({
   status: z.enum(orderStatuses),
   note: z.string().optional(),
+  cancellationReason: z.string().trim().max(300).optional(),
   imageUrl: z.string().url().optional()
 });
 

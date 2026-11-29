@@ -456,6 +456,8 @@ export type Order = {
   batchId?: string;
   status: string;
   paymentMethod: string;
+  cancellationReason?: string;
+  cancelledAt?: string;
   paymentStatus: string;
   subtotal: number;
   platformFee?: number;

@@ -102,6 +102,7 @@ import {
   updateDeliveryFareSettingsController,
   updateDeliveryProfileController,
   updateOrderStatusController,
+  updateAdminOrderCancellationReasonController,
   updatePlatformStatusController,
   updateFestivalThemeController,
   updateSettingController,
@@ -155,6 +156,7 @@ import {
   createTailoringRequestController,
   acceptDeliveryRequestController,
   cancelTailoringRequestController,
+  updateAdminTailoringCancellationReasonController,
   cancelDeliveryRetryController,
   confirmDeliveryCashCollectionController,
   declineTailoringRequestController,
@@ -261,7 +263,8 @@ router.patch("/tailoring-requests/:id/work-status", requireAuth, requireRole("TA
 router.post("/tailoring-requests/:id/checkout", requireAuth, requireRole("CUSTOMER", "ADMIN"), startTailoringCheckoutController);
 router.get("/tailoring-requests/:id/checkout/status", requireAuth, requireRole("CUSTOMER", "ADMIN"), recoverTailoringCheckoutController);
 router.post("/tailoring-requests/:id/checkout/verify", requireAuth, requireRole("CUSTOMER", "ADMIN"), verifyTailoringCheckoutController);
-router.post("/tailoring-requests/:id/cancel", requireAuth, requireRole("CUSTOMER", "ADMIN"), cancelTailoringRequestController);
+router.post("/tailoring-requests/:id/cancel", requireAuth, requireRole("CUSTOMER", "ADMIN", "SUPER_ADMIN"), cancelTailoringRequestController);
+router.patch("/admin/tailoring-requests/:id/cancellation-reason", requireAuth, requireRole("ADMIN", "SUPER_ADMIN"), updateAdminTailoringCancellationReasonController);
 router.post("/tailoring-requests/:id/decline", requireAuth, requireRole("TAILOR", "ADMIN"), declineTailoringRequestController);
 router.post("/tailoring-requests/:id/no-quote-alert", requireAuth, requireRole("CUSTOMER", "ADMIN"), alertNoQuoteWaitController);
 router.get("/tailoring-requests/:id/quotes", requireAuth, requireRole("CUSTOMER", "TAILOR", "ADMIN"), listTailorQuotesController);
@@ -323,6 +326,7 @@ router.post("/orders", requireAuth, requireRole("CUSTOMER", "ADMIN", "SUPER_ADMI
 router.post("/admin/orders", requireAuth, requireRole("ADMIN", "SUPER_ADMIN"), adminCreateOrderController);
 router.get("/orders/:id", requireAuth, getOrderController);
 router.patch("/orders/:id/status", requireAuth, requireRole("TAILOR", "DELIVERY_PARTNER", "ADMIN", "SUPER_ADMIN"), updateOrderStatusController);
+router.patch("/admin/orders/:id/cancellation-reason", requireAuth, requireRole("ADMIN", "SUPER_ADMIN"), updateAdminOrderCancellationReasonController);
 router.patch("/orders/:id/assign", requireAuth, requireRole("ADMIN", "SUPER_ADMIN"), assignOrderController);
 router.get("/admin/orders/:id/images.zip", requireAuth, requireRole("ADMIN", "SUPER_ADMIN"), downloadAdminOrderImagesController);
 router.get("/admin/orders/:id/invoice.pdf", requireAuth, requireRole("ADMIN", "SUPER_ADMIN"), downloadAdminOrderInvoiceController);

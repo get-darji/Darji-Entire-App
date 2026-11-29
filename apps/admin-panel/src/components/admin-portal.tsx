@@ -117,6 +117,8 @@ import {
   assignMeasurementVisit,
   cancelDeliveryRetry,
   cancelTailoringRequest,
+  updateCancellationReason,
+  updateTailoringCancellationReason,
   createAdminOrder,
   createAdminTailoringRequest,
   createCoupon,
@@ -725,6 +727,8 @@ export function AdminPortal() {
   const [payoutTarget, setPayoutTarget] = useState<WalletPayoutRow | null>(null);
   const [payoutDraft, setPayoutDraft] = useState({ amount: "", receiptUrl: "", notes: "", referenceNumber: "" });
   const [orderDetail, setOrderDetail] = useState<Order | null>(null);
+  const [cancellationTarget, setCancellationTarget] = useState<Order | null>(null);
+  const [cancellationReason, setCancellationReason] = useState("");
   const [deleteOrderTarget, setDeleteOrderTarget] = useState<Order | null>(null);
   const [paymentDetail, setPaymentDetail] = useState<Payment | null>(null);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
@@ -1259,9 +1263,9 @@ export function AdminPortal() {
   });
 
   const statusMutation = useMutation({
-    mutationFn: async ({ order, status }: { order: Order; status: string }) => {
-      if (!order.request) return updateOrderStatus({ orderId: order.id, status });
-      if (status === "CANCELLED") return cancelTailoringRequest(order.request.id ?? order.id);
+    mutationFn: async ({ order, status, reason }: { order: Order; status: string; reason?: string }) => {
+      if (!order.request) return updateOrderStatus({ orderId: order.id, status, cancellationReason: reason });
+      if (status === "CANCELLED") return cancelTailoringRequest(order.request.id ?? order.id, reason!);
       if (status === "DELIVERED") return manuallyCompleteTailoringRequest({ requestId: order.request.id ?? order.id, collectedAmount: Number(order.totalAmount ?? 0) });
       if (["CUTTING", "STITCHING_STARTED", "FINISHING"].includes(status)) {
         return updateTailoringWorkStatus(order.request.id ?? order.id, "WORKING");
@@ -1272,12 +1276,29 @@ export function AdminPortal() {
       throw new Error("Pickup and delivery stages are updated from the linked delivery task. Open Delivery Ops for this order.");
     },
     onSuccess: async (_result, variables) => {
-      setOrderDetail((current) => current?.id === variables.order.id ? { ...current, status: variables.status } : current);
+      setOrderDetail((current) => current?.id === variables.order.id ? { ...current, status: variables.status, cancellationReason: variables.reason ?? current.cancellationReason, request: current.request && variables.reason ? { ...current.request, cancellationReason: variables.reason } : current.request } : current);
+      setCancellationTarget(null);
       toast.success(variables.status === "DELIVERED" && variables.order.request ? "Delivery reconciliation saved across linked records" : "Order status updated");
       await refreshData();
     },
     onError: (error) => toast.error(extractError(error))
   });
+
+  const cancellationReasonMutation = useMutation({
+    mutationFn: ({ order, reason }: { order: Order; reason: string }) => updateCancellationReason(order, reason),
+    onSuccess: async (_result, variables) => {
+      setOrderDetail((current) => current?.id === variables.order.id ? { ...current, cancellationReason: variables.reason, request: current.request ? { ...current.request, cancellationReason: variables.reason } : current.request } : current);
+      setCancellationTarget(null);
+      toast.success("Cancellation reason saved");
+      await refreshData();
+    },
+    onError: (error) => toast.error(extractError(error))
+  });
+
+  const openCancellationReason = (order: Order) => {
+    setCancellationReason(order.request?.cancellationReason ?? order.cancellationReason ?? "");
+    setCancellationTarget(order);
+  };
 
   const paymentMutation = useMutation({
     mutationFn: markPaymentPaid,
@@ -2908,7 +2929,7 @@ export function AdminPortal() {
       setActiveSection("batches");
       setSidebarOpen(false);
     },
-    onStatusChange: (order, status) => statusMutation.mutate({ order, status }),
+    onStatusChange: (order, status) => status === "CANCELLED" ? openCancellationReason(order) : statusMutation.mutate({ order, status }),
     batches: deliveryBatches,
     pending: statusMutation.isPending,
     priorities: orderPriorities
@@ -4009,6 +4030,25 @@ export function AdminPortal() {
         open={createOrderOpen}
         setOpen={setCreateOrderOpen}
       />
+      <Dialog.Root open={Boolean(cancellationTarget)} onOpenChange={(next) => { if (!next && !statusMutation.isPending && !cancellationReasonMutation.isPending) setCancellationTarget(null); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[80] bg-black/60" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[81] w-[min(94vw,480px)] -translate-x-1/2 -translate-y-1/2 rounded-3xl bg-white p-6 shadow-2xl">
+            <Dialog.Title className="text-lg font-bold">{cancellationTarget?.status === "CANCELLED" ? "Update cancellation reason" : "Cancel order"}</Dialog.Title>
+            <Dialog.Description className="mt-2 text-sm text-slate-600">{cancellationTarget?.status === "CANCELLED" ? "Save a reason for this cancelled order." : "Why are you cancelling this order? Cancelling a tailoring request may also cancel active delivery tasks and measurement visits."}</Dialog.Description>
+            <CancellationReasonField value={cancellationReason} onChange={setCancellationReason} />
+            <div className="mt-5 flex justify-end gap-2">
+              <ActionButton variant="secondary" onClick={() => setCancellationTarget(null)}>Close</ActionButton>
+              <ActionButton disabled={!cancellationReason.trim() || statusMutation.isPending || cancellationReasonMutation.isPending} onClick={() => {
+                if (!cancellationTarget) return;
+                const reason = cancellationReason.trim();
+                if (cancellationTarget.status === "CANCELLED") cancellationReasonMutation.mutate({ order: cancellationTarget, reason });
+                else statusMutation.mutate({ order: cancellationTarget, status: "CANCELLED", reason });
+              }}>{statusMutation.isPending || cancellationReasonMutation.isPending ? "Saving..." : cancellationTarget?.status === "CANCELLED" ? "Save reason" : "Cancel order"}</ActionButton>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
       <OrderDetailDialog
         me={me}
         measurementVisits={measurementVisitsQuery.data ?? []}
@@ -4026,8 +4066,10 @@ export function AdminPortal() {
         onStatusChange={(status) => {
           if (!orderDetail) return;
           if (status === "DELIVERED" && orderDetail.request && !window.confirm(`Reconcile ${getOrderDisplayNumber(orderDetail)} as delivered by Darji Delivery and record the confirmed ₹${Number(orderDetail.totalAmount ?? 0).toFixed(0)} COD collection? This adds an admin audit entry and a completed delivery task without fabricating OTP verification or photos.`)) return;
-          statusMutation.mutate({ order: orderDetail, status });
+          if (status === "CANCELLED") openCancellationReason(orderDetail);
+          else statusMutation.mutate({ order: orderDetail, status });
         }}
+        onEditCancellationReason={() => orderDetail && openCancellationReason(orderDetail)}
         open={Boolean(orderDetail)}
         order={orderDetail}
         deliveryRequests={deliveryRequests}
@@ -11246,6 +11288,12 @@ function CreateOrderDialog({
   );
 }
 
+const cancellationReasonPresets = ["Customer cancelled the order", "Customer was checking", "Tailor created the order", "Customer unavailable", "Duplicate order", "Other"];
+
+function CancellationReasonField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return <div className="mt-4 space-y-3"><label className="block text-sm font-semibold" htmlFor="cancellation-reason-preset">Quick reason</label><select id="cancellation-reason-preset" className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm" value={cancellationReasonPresets.includes(value) ? value : ""} onChange={(event) => onChange(event.target.value)}><option value="">Choose or write a reason</option>{cancellationReasonPresets.map((reason) => <option key={reason} value={reason}>{reason}</option>)}</select><textarea aria-label="Cancellation reason" className="min-h-24 w-full rounded-xl border border-slate-200 p-3 text-sm" maxLength={300} placeholder="Enter the cancellation reason" value={value} onChange={(event) => onChange(event.target.value)} /></div>;
+}
+
 function OrderDetailDialog({
   me,
   measurementVisits,
@@ -11255,6 +11303,7 @@ function OrderDetailDialog({
   onAddNote,
   onPriorityChange,
   onStatusChange,
+  onEditCancellationReason,
   onPrintInvoice,
   onDownloadImages,
   onDeleteOrder,
@@ -11280,6 +11329,7 @@ function OrderDetailDialog({
   onAddNote: (note: string) => void;
   onPriorityChange: (priority: AdminOrderPriority) => void;
   onStatusChange: (status: string) => void;
+  onEditCancellationReason: () => void;
   onPrintInvoice: () => void;
   onDownloadImages: () => void;
   onDeleteOrder: () => void;
@@ -11573,6 +11623,7 @@ function OrderDetailDialog({
                         ))}
                       </select>
                       <ActionButton disabled={nextStatus === order.status} className="w-full justify-center bg-gradient-to-r from-[#ffad16] to-[#ff8500] text-white" onClick={() => onStatusChange(nextStatus)}>Update status</ActionButton>
+                      {order.status === "CANCELLED" ? <><p className="text-sm text-slate-600">Cancellation reason: {order.request?.cancellationReason ?? order.cancellationReason ?? "Not recorded"}</p><ActionButton variant="secondary" onClick={onEditCancellationReason}>Add or edit reason</ActionButton></> : null}
                       <ActionButton className="w-full justify-center" variant="danger" onClick={onDeleteOrder}><Trash2 size={15} />Permanently delete</ActionButton>
                     </div>
                   </div>
@@ -12058,6 +12109,8 @@ function TailoringRequestDialog({
 }) {
   const [tab, setTab] = useState<"overview" | "quotes" | "measurement" | "logistics" | "progress" | "finance" | "timeline">("overview");
   const [note, setNote] = useState("");
+  const [requestCancellationOpen, setRequestCancellationOpen] = useState(false);
+  const [requestCancellationReason, setRequestCancellationReason] = useState("");
   const queryClient = useQueryClient();
   const detailQuery = useQuery({
     queryKey: ["admin", "tailoring-request", request?.id],
@@ -12086,8 +12139,13 @@ function TailoringRequestDialog({
     ]);
   };
   const workMutation = useMutation({
-    mutationFn: ({ action }: { action: "WORKING" | "READY" | "CANCEL" }) => action === "CANCEL" ? cancelTailoringRequest(activeRequest!.id) : updateTailoringWorkStatus(activeRequest!.id, action),
-    onSuccess: async (updated) => { toast.success("Tailoring request updated"); await refreshRequest(updated); },
+    mutationFn: ({ action, reason }: { action: "WORKING" | "READY" | "CANCEL"; reason?: string }) => action === "CANCEL" ? cancelTailoringRequest(activeRequest!.id, reason!) : updateTailoringWorkStatus(activeRequest!.id, action),
+    onSuccess: async (updated) => { setRequestCancellationOpen(false); toast.success("Tailoring request updated"); await refreshRequest(updated); },
+    onError: (error) => toast.error(extractError(error))
+  });
+  const requestCancellationReasonMutation = useMutation({
+    mutationFn: (reason: string) => updateTailoringCancellationReason(activeRequest!.id, reason),
+    onSuccess: async (updated) => { setRequestCancellationOpen(false); toast.success("Cancellation reason saved"); await refreshRequest(updated); },
     onError: (error) => toast.error(extractError(error))
   });
   const measurementBypassMutation = useMutation({
@@ -12167,7 +12225,7 @@ function TailoringRequestDialog({
                 {tab === "finance" ? <div className="space-y-5"><InspectGrid items={[{ label: "Payment", value: <span className="flex flex-wrap gap-2"><StatusBadge value={activeRequest.paymentMethod ?? "Not selected"} /><StatusBadge value={activeRequest.paymentStatus ?? "PENDING"} /></span> }, { label: "Tailor quote", value: formatCurrency(activeRequest.quoteAmount ?? selectedQuote?.price ?? 0) }, { label: "Delivery fee", value: formatCurrency(activeRequest.deliveryFee ?? 0) }, { label: "Platform fee", value: formatCurrency(activeRequest.platformFee ?? 0) }, { label: "Small-order fee", value: formatCurrency(activeRequest.smallOrderFee ?? 0) }, { label: "Home measurement fee", value: formatCurrency(activeRequest.homeMeasurementFee ?? 0) }, { label: "Coupon / discount", value: `${activeRequest.couponCode ?? "No coupon"} · -${formatCurrency(activeRequest.discountAmount ?? 0)}` }, { label: "Customer total", value: <strong className="text-lg">{formatCurrency(activeRequest.totalAmount ?? 0)}</strong> }]} /><p className="rounded-xl bg-slate-100 p-3 text-xs font-semibold text-slate-600">Financial values are shown from the confirmed backend record and are not free-text editable here.</p></div> : null}
                 {tab === "timeline" ? <div className="grid gap-5 lg:grid-cols-[1.3fr_0.7fr]"><Panel><h4 className="font-black">Request timeline</h4><div className="mt-4 space-y-3">{(activeRequest.timelineEvents ?? []).map((event, index) => <div className="flex gap-3 border-b border-slate-100 pb-3" key={`${event.timestamp}-${index}`}><span className="mt-1 h-2.5 w-2.5 rounded-full bg-orange-500" /><div><p className="text-sm font-bold">{formatStatus(event.status)}</p><p className="text-xs text-slate-500">{event.description ?? "Request updated"} · {formatDate(event.timestamp, true)}</p>{event.userName || event.userId ? <p className="mt-1 text-[11px] font-semibold text-slate-400">By {event.userName ?? event.userId}</p> : null}</div></div>)}{!activeRequest.timelineEvents?.length ? <p className="text-sm text-slate-500">No request timeline events are available yet.</p> : null}</div></Panel><div className="space-y-4"><Panel><h4 className="font-black">Internal note</h4><textarea className="mt-3 min-h-28 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm outline-none focus:border-orange-400" maxLength={2000} onChange={(event) => setNote(event.target.value)} placeholder="Add context for other administrators" value={note} /><ActionButton className="mt-3 w-full justify-center" disabled={!note.trim()} onClick={() => { onMetadata({ note: note.trim() }); setNote(""); }}>Save internal note</ActionButton></Panel>{notes.map((item, index) => <Panel className="p-4" key={`${item.createdAt}-${index}`}><p className="text-sm text-slate-700">{item.note}</p><p className="mt-2 text-xs font-semibold text-slate-500">{item.admin} · {formatDate(item.createdAt, true)}</p></Panel>)}</div></div> : null}
               </div>
-              <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-6 py-4"><p className="text-xs text-slate-500">Only backend-validated transitions are available. Pickup and delivery milestones are controlled from their linked tasks.</p>{!["CANCELLED"].includes(activeRequest.status) && activeRequest.orderStatus !== "completed" ? <button className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-bold text-rose-700 hover:bg-rose-50" disabled={workMutation.isPending} onClick={() => { if (window.confirm("Cancel this tailoring request? The backend will also cancel active delivery tasks and measurement visits where applicable.")) workMutation.mutate({ action: "CANCEL" }); }} type="button">Cancel request</button> : null}</footer>
+              <footer className="border-t border-slate-200 bg-white px-6 py-4"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-500">Only backend-validated transitions are available. Pickup and delivery milestones are controlled from their linked tasks.</p>{activeRequest.status === "CANCELLED" || activeRequest.orderStatus !== "completed" ? <button className="rounded-xl border border-rose-200 px-4 py-2 text-sm font-bold text-rose-700 hover:bg-rose-50" onClick={() => { setRequestCancellationReason(activeRequest.cancellationReason ?? ""); setRequestCancellationOpen(true); }} type="button">{activeRequest.status === "CANCELLED" ? "Add or edit reason" : "Cancel request"}</button> : null}</div>{activeRequest.status === "CANCELLED" ? <p className="mt-2 text-sm text-slate-600">Cancellation reason: {activeRequest.cancellationReason || "Not recorded"}</p> : null}{requestCancellationOpen ? <div className="mt-4 rounded-2xl border border-rose-200 p-4"><p className="font-semibold">{activeRequest.status === "CANCELLED" ? "Update cancellation reason" : "Why are you cancelling this request?"}</p>{activeRequest.status !== "CANCELLED" ? <p className="mt-1 text-xs text-slate-500">Active delivery tasks and measurement visits may also be cancelled.</p> : null}<CancellationReasonField value={requestCancellationReason} onChange={setRequestCancellationReason} /><div className="mt-3 flex justify-end gap-2"><ActionButton variant="secondary" onClick={() => setRequestCancellationOpen(false)}>Close</ActionButton><ActionButton disabled={!requestCancellationReason.trim() || workMutation.isPending || requestCancellationReasonMutation.isPending} onClick={() => activeRequest.status === "CANCELLED" ? requestCancellationReasonMutation.mutate(requestCancellationReason.trim()) : workMutation.mutate({ action: "CANCEL", reason: requestCancellationReason.trim() })}>{workMutation.isPending || requestCancellationReasonMutation.isPending ? "Saving..." : activeRequest.status === "CANCELLED" ? "Save reason" : "Cancel request"}</ActionButton></div></div> : null}</footer>
             </>
           ) : null}
         </Dialog.Content>
@@ -14090,7 +14148,7 @@ function getOrderColumns({
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator className="my-2 h-px bg-[var(--panel-border)]" />
                 <DropdownMenu.Item className="flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 text-sm text-[var(--foreground)] outline-none hover:bg-red-50" onSelect={() => onStatusChange(row.original, "CANCELLED")}>
-                  <Trash2 size={14} className="text-red-500" /> Cancel Order
+                  <Trash2 size={14} className="text-red-500" /> {row.original.status === "CANCELLED" ? "Add or edit cancellation reason" : "Cancel Order"}
                 </DropdownMenu.Item>
                 <DropdownMenu.Item className="flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 text-sm font-semibold text-red-700 outline-none hover:bg-red-50" onSelect={() => onDeleteOrder(row.original)}>
                   <Trash2 size={14} /> Permanently Delete Order

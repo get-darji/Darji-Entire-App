@@ -3585,6 +3585,17 @@ export async function cancelTailoringRequestController(req: Request, res: Respon
   res.json({ data: await hydrateTailoringRequest(updated) });
 }
 
+export async function updateAdminTailoringCancellationReasonController(req: Request, res: Response) {
+  const { reason } = z.object({ reason: z.string().trim().min(1).max(300) }).parse(req.body);
+  const updated = await TailoringRequestModel.findOneAndUpdate(
+    { _id: String(req.params.id), status: "CANCELLED" },
+    { $set: { cancellationReason: reason }, $push: { timelineEvents: { status: "CANCELLED", description: `Cancellation reason updated: ${reason}`, timestamp: new Date(), ...actorTimelineFields(req) } } },
+    { returnDocument: "after" }
+  );
+  if (!updated) throw new AppError(404, "Cancelled tailoring request not found");
+  res.json({ data: await hydrateTailoringRequest(updated) });
+}
+
 export async function selectTailorQuoteController(req: Request, res: Response) {
   const request = await TailoringRequestModel.findById(String(req.params.id));
   if (!request) throw new AppError(404, "Tailoring request not found");
