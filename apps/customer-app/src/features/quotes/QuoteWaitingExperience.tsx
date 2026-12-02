@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useRef, type ComponentType, type ComponentProps } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Pressable, StyleSheet, Text as NativeText, View } from "react-native";
-import { ASSISTANCE_PHONE, QUOTE_WAIT_SECONDS } from "./quote-assistance";
+import { QUOTE_WAIT_SECONDS } from "./quote-assistance";
 
 const ink = "#0b2241";
 const orange = "#f6a313";
@@ -18,6 +18,26 @@ export function QuoteWaitingExperience({ assistance, progress, quoteCount, recei
   Text: ComponentType<ComponentProps<typeof NativeText>>;
 }) {
   const fade = useRef(new Animated.Value(1)).current;
+  const successScale = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (!assistance) return;
+    let disposed = false;
+    let pulse: Animated.CompositeAnimation | undefined;
+    const setMotion = (reduce: boolean) => {
+      pulse?.stop();
+      successScale.setValue(1);
+      if (disposed || reduce) return;
+      pulse = Animated.loop(Animated.sequence([
+        Animated.timing(successScale, { toValue: 1.16, duration: 650, useNativeDriver: true }),
+        Animated.timing(successScale, { toValue: 1, duration: 650, useNativeDriver: true }),
+        Animated.delay(1000)
+      ]));
+      pulse.start();
+    };
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", setMotion);
+    void AccessibilityInfo.isReduceMotionEnabled().then(setMotion).catch(() => undefined);
+    return () => { disposed = true; subscription.remove(); pulse?.stop(); successScale.setValue(1); };
+  }, [assistance, successScale]);
   useEffect(() => {
     let disposed = false;
     void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
@@ -31,29 +51,26 @@ export function QuoteWaitingExperience({ assistance, progress, quoteCount, recei
   const clock = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
   function button(label: string, icon: ComponentProps<typeof Ionicons>["name"], onPress: () => void, secondary = false) {
-    return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.button, secondary && styles.secondary, pressed && { opacity: 0.75 }]}>
-      <Ionicons name={icon} size={21} color={ink} /><Text style={styles.buttonText}>{label}</Text>
+    return <Pressable accessibilityRole="button" onPress={onPress} android_ripple={{ color: secondary ? "#d6f5e1" : "#df8c09" }} style={[styles.button, secondary && styles.secondary]}>
+      <Ionicons name={icon} size={24} color={icon === "logo-whatsapp" ? "#25D366" : ink} /><Text style={styles.buttonText}>{label}</Text>
     </Pressable>;
   }
 
   return <Animated.View style={[styles.container, { opacity: fade }]}>
     {assistance ? <>
       <View style={styles.supportIcon}><Ionicons name="headset-outline" size={44} color={ink} /></View>
-      <View style={styles.success}><Ionicons name="checkmark-circle" size={18} color="#26734d" /><Text style={styles.successText}>Request received successfully</Text></View>
+      <View style={styles.success}><Animated.View style={{ transform: [{ scale: successScale }] }}><Ionicons name="checkmark-circle" size={28} color="#26734d" /></Animated.View><Text style={styles.successText}>Request received successfully</Text></View>
       <Text accessibilityRole="header" style={styles.title}>Let's find the right tailor for you!</Text>
-      <Text style={styles.copy}>Our team is personally assisting with your request to understand your requirements and arrange a suitable quote.</Text>
       {quoteCount > 0 ? <View accessibilityLiveRegion="polite" style={styles.ready}>
         <Text style={styles.cardTitle}>Your quote is ready</Text>
         <Text style={styles.cardCopy}>Review your tailor's quote and continue with your booking.</Text>
         {button("View quotes", "arrow-forward", onQuotes)}
       </View> : null}
       <View style={styles.card}>
-        <View style={styles.cardHeading}><Ionicons name="call-outline" size={21} color={ink} /><Text style={styles.cardTitle}>Expect a call from Darji</Text></View>
-        <Text selectable style={styles.phone}>{ASSISTANCE_PHONE}</Text>
-        <Text style={styles.cardCopy}>Our team may contact you shortly to discuss your requirements and pricing.</Text>
+        <Text style={[styles.cardCopy, { marginTop: 0 }]}>Our team will contact you shortly to discuss your requirements and pricing.</Text>
       </View>
       {button("Call Darji Now", "call-outline", onCall)}
-      {button("Continue on WhatsApp", "logo-whatsapp", onWhatsApp, true)}
+      {button("Continue to WhatsApp", "logo-whatsapp", onWhatsApp, true)}
       <Text style={styles.footnote}>You can leave this screen. Your request is saved, and we'll notify you when your quote is ready.</Text>
     </> : <>
       <View accessibilityRole="progressbar" accessibilityLabel="Initial tailor search" accessibilityValue={{ min: 0, max: 90, now: 90 - seconds, text: `${seconds} seconds remaining in the initial search` }} style={styles.clock}>
@@ -61,8 +78,6 @@ export function QuoteWaitingExperience({ assistance, progress, quoteCount, recei
         <Text style={styles.time}>{clock}</Text><Text style={styles.clockLabel}>INITIAL SEARCH</Text>
       </View>
       <Text accessibilityRole="header" style={styles.title}>Finding the right tailor for you!</Text>
-      <Text style={styles.copy}>We're checking tailor availability and looking for suitable quotes based on your requirements.</Text>
-      <Text style={styles.footnote}>Quotes may take longer than this initial search.</Text>
       <View style={styles.stages}>
         <View style={styles.stage}><Ionicons name={received ? "checkmark-circle" : "ellipse-outline"} size={24} color={received ? "#26734d" : "#64748b"} /><Text style={styles.stageText}>{received ? "Your requirements received" : "Checking your saved request"}</Text></View>
         <View style={styles.connector} />
@@ -79,7 +94,6 @@ export function QuoteWaitingExperience({ assistance, progress, quoteCount, recei
 const styles = StyleSheet.create({
   container: { width: "100%", maxWidth: 520, alignSelf: "center", alignItems: "center", paddingVertical: 20, gap: 14 },
   title: { color: ink, fontSize: 27, lineHeight: 34, fontWeight: "800", textAlign: "center" },
-  copy: { color: "#526075", fontSize: 15, lineHeight: 23, textAlign: "center" },
   clock: { width: 180, height: 180, alignItems: "center", justifyContent: "center", marginBottom: 10 },
   tickPivot: { position: "absolute", width: 180, height: 180, alignItems: "center" },
   tick: { width: 3, height: 10, borderRadius: 2 },
@@ -87,15 +101,13 @@ const styles = StyleSheet.create({
   clockLabel: { color: "#526075", fontSize: 10, letterSpacing: 1.5, marginTop: 6, fontWeight: "700" },
   supportIcon: { width: 94, height: 94, borderRadius: 32, backgroundColor: "#fff0d4", alignItems: "center", justifyContent: "center", marginBottom: 4 },
   success: { flexDirection: "row", alignItems: "center", gap: 7, flexWrap: "wrap", justifyContent: "center" },
-  successText: { color: "#26734d", fontSize: 13, fontWeight: "600" },
+  successText: { color: "#26734d", fontSize: 18, lineHeight: 25, fontWeight: "700", textAlign: "center", flexShrink: 1 },
   card: { width: "100%", borderRadius: 20, padding: 19, backgroundColor: "#fff8eb", borderWidth: 1, borderColor: "#eddfc5" },
-  cardHeading: { flexDirection: "row", gap: 10, alignItems: "center" },
   cardTitle: { color: ink, fontSize: 16, fontWeight: "700", flexShrink: 1 },
   cardCopy: { color: "#526075", fontSize: 14, lineHeight: 21, marginTop: 8 },
-  phone: { color: ink, fontSize: 24, fontWeight: "700", marginTop: 12 },
   ready: { width: "100%", padding: 16, borderRadius: 20, backgroundColor: "#edf8f1", gap: 10 },
-  button: { width: "100%", minHeight: 54, borderRadius: 16, padding: 15, backgroundColor: orange, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
-  secondary: { backgroundColor: "#ffffff", borderWidth: 1, borderColor: "#b8c5c0" },
+  button: { width: "100%", minHeight: 56, borderRadius: 16, padding: 15, backgroundColor: orange, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, overflow: "hidden" },
+  secondary: { backgroundColor: "#ffffff", borderWidth: 1.5, borderColor: "#85c99e" },
   buttonText: { color: ink, fontSize: 15, fontWeight: "700", flexShrink: 1 },
   footnote: { color: "#526075", fontSize: 12, lineHeight: 19, textAlign: "center" },
   stages: { width: "100%", padding: 20, borderRadius: 20, backgroundColor: "#ffffff", borderWidth: 1, borderColor: "#e6eaf0", marginVertical: 4 },
