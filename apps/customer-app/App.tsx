@@ -128,6 +128,8 @@ import {
   getServiceCategory,
   type GenderFitType
 } from "./src/config/clothDetails";
+import { QuoteWaitingExperience } from "./src/features/quotes/QuoteWaitingExperience";
+import { ASSISTANCE_PHONE, ASSISTANCE_PHONE_URL, assistanceWhatsAppUrl, openAssistanceLink, quoteExperience, quoteWaitProgress, quoteWaitStart } from "./src/features/quotes/quote-assistance";
 import { ClothDetailsSelectionView } from "./src/features/cloth-details/ClothDetailsSelectionView";
 
 const SUPPORT_PHONE_DISPLAY = "+91 96259 17902";
@@ -765,7 +767,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const MIN_VOICE_NOTE_BYTES = 1024;
 const REQUEST_DESCRIPTION_MIN = 10;
-const QUOTE_WAIT_SECONDS = 90;
+
 const CUSTOMER_DATA_STORAGE_KEY = "darji.customerDataByPhone.v2";
 const CUSTOMER_REQUEST_DRAFT_STORAGE_PREFIX = "darji.customerRequestDraft.v1";
 const CUSTOMER_NOTIFICATION_PREFS_KEY = "darji.customerNotificationPreferences.v1";
@@ -5458,6 +5460,7 @@ function ClothIssueScreen({ draft, setDraft, setScreen, stage = "work" }: { draf
   const manualMeasurementsYRef = useRef(0);
   const focusManualMeasurementsRef = useRef(false);
   const [savingAction, setSavingAction] = useState<"summary" | "another" | undefined>();
+  const requestSubmissionRef = useRef(false);
   const [garmentSearch, setGarmentSearch] = useState("");
   const [showSizeChart, setShowSizeChart] = useState(false);
   const [showHomeMeasurementModal, setShowHomeMeasurementModal] = useState(false);
@@ -5740,6 +5743,9 @@ function ClothIssueScreen({ draft, setDraft, setScreen, stage = "work" }: { draf
   }
 
   async function continueToSummary() {
+    if (requestSubmissionRef.current) return;
+    if (draft.backendRequestId) { setScreen("quotes"); return; }
+    requestSubmissionRef.current = true;
     try {
       setSavingAction("summary");
       const saved = await saveClothingItem();
@@ -5776,6 +5782,7 @@ function ClothIssueScreen({ draft, setDraft, setScreen, stage = "work" }: { draf
       Alert.alert("Request failed", message);
       if (/session expired|invalid session|authentication required/i.test(message)) signOut();
     } finally {
+      requestSubmissionRef.current = false;
       setSavingAction(undefined);
     }
   }
@@ -6708,6 +6715,7 @@ function OrderSummaryScreen({
   const token = useAppStore((state) => state.token);
   const signOut = useAppStore((state) => state.signOut);
   const [submitting, setSubmitting] = useState(false);
+  const requestSubmissionRef = useRef(false);
   const [editingDeliveryTiming, setEditingDeliveryTiming] = useState(false);
   const items = clothingItemsForDraft(draft);
 
@@ -6776,7 +6784,8 @@ function OrderSummaryScreen({
   }
 
   async function requestQuotes() {
-    if (!token) return;
+    if (!token || requestSubmissionRef.current) return;
+    if (draft.backendRequestId) { setScreen("quotes"); return; }
     if (items.length === 0) {
       showDialog({ title: "Add a cloth", message: "Add at least one clothing item before requesting quotes.", actions: [{ label: "OK" }] });
       return;
@@ -6795,6 +6804,7 @@ function OrderSummaryScreen({
     }
 
     try {
+      requestSubmissionRef.current = true;
       setSubmitting(true);
       if (!await confirmServiceAvailability()) return;
       const itemPayloads = items.map(payloadForClothingItem);
@@ -6844,6 +6854,7 @@ function OrderSummaryScreen({
       showDialog({ title: "Request failed", message, actions: [{ label: "OK" }] });
       if (message.includes("Session expired")) signOut();
     } finally {
+      requestSubmissionRef.current = false;
       setSubmitting(false);
     }
   }
@@ -6989,7 +7000,8 @@ function QuotesScreen({
   const insets = useSafeAreaInsets();
   const floatingContinueProgress = useRef(new Animated.Value(selectedQuote ? 1 : 0)).current;
   const noQuoteAlertSentRef = useRef(false);
-  const waitExpiredDialogShownRef = useRef(false);
+  const [showLateQuotes, setShowLateQuotes] = useState(false);
+  const quoteFetchInFlight = useRef(false);
   const waitTimerStartedAtRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -7014,20 +7026,17 @@ function QuotesScreen({
   const itemCount = backendRequest?.itemCount ?? checkoutItemCount(draft);
   const responseCount = backendQuotes.length;
   const requestSentLabel = formatRequestSentLabel(backendRequest?.createdAt);
-  const waitProgressWidth: DimensionValue = `${waitProgressPercent}%`;
-  const remainingSeconds = Math.max(0, Math.ceil(QUOTE_WAIT_SECONDS - (waitProgressPercent / 100) * QUOTE_WAIT_SECONDS));
-  const waitTimeLabel = waitProgressComplete ? "00:00" : `${String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:${String(remainingSeconds % 60).padStart(2, "0")}`;
-  const circularProgressRotation = `${Math.min(360, (waitProgressPercent / 100) * 360)}deg`;
-
   const notFoundAlertedRef = useRef(false);
 
   async function loadQuotes() {
+    if (quoteFetchInFlight.current) return;
     if (!token || !draft.backendRequestId) {
       setBackendQuotes([]);
       setBackendRequest(undefined);
       return;
     }
     try {
+      quoteFetchInFlight.current = true;
       setLoading(true);
       const [request, data] = await Promise.all([
         api<BackendTailoringRequest>(`/tailoring-requests/${draft.backendRequestId}`, {}, token),
@@ -7051,11 +7060,7 @@ function QuotesScreen({
               {
                 label: "OK",
                 onPress: () => {
-                  if (onDeleteRequest) {
-                    void onDeleteRequest();
-                  } else {
-                    setScreen("home");
-                  }
+                  setScreen("orders");
                 }
               }
             ]
@@ -7065,81 +7070,42 @@ function QuotesScreen({
         console.warn("[quotes] Could not load quotes:", message);
       }
     } finally {
+      quoteFetchInFlight.current = false;
       setLoading(false);
       setHasLoadedQuotesOnce(true);
     }
   }
 
   useEffect(() => {
-    if (waitProgressComplete && backendQuotes.length === 0) return undefined;
     void loadQuotes();
     const interval = setInterval(() => {
       void loadQuotes();
     }, 4000);
-    return () => clearInterval(interval);
-  }, [backendQuotes.length, draft.backendRequestId, refreshSignal, token, waitProgressComplete]);
+    const subscription = AppState.addEventListener("change", (state) => { if (state === "active") void loadQuotes(); });
+    return () => { clearInterval(interval); subscription.remove(); };
+  }, [draft.backendRequestId, refreshSignal, token]);
 
   useEffect(() => {
-    if (!hasLoadedQuotesOnce) {
-      setWaitProgressPercent(0);
-      setWaitProgressComplete(false);
-      return;
-    }
-    if (backendQuotes.length) {
-      setWaitProgressComplete(false);
-      noQuoteAlertSentRef.current = false;
-      waitExpiredDialogShownRef.current = false;
-      return;
-    }
-    waitTimerStartedAtRef.current = Date.now();
-    setWaitProgressPercent(0);
-    setWaitProgressComplete(false);
-    noQuoteAlertSentRef.current = false;
-    waitExpiredDialogShownRef.current = false;
-    const sendNoQuoteAlert = () => {
+    if (!hasLoadedQuotesOnce || !draft.backendRequestId || !token || backendQuotes.length || waitProgressComplete) return;
+    const now = Date.now();
+    const startedAt = quoteWaitStart(backendRequest?.createdAt, waitTimerStartedAtRef.current ?? now, now);
+    waitTimerStartedAtRef.current = startedAt;
+    const tick = () => {
+      const progress = quoteWaitProgress(startedAt, Date.now());
+      setWaitProgressPercent(progress);
+      if (progress < 100) return;
       setWaitProgressComplete(true);
-      setWaitProgressPercent(100);
-      if (draft.backendRequestId && token && !noQuoteAlertSentRef.current) {
+      if (!noQuoteAlertSentRef.current) {
         noQuoteAlertSentRef.current = true;
         void api(`/tailoring-requests/${draft.backendRequestId}/no-quote-alert`, { method: "POST" }, token).catch((error) => {
-          noQuoteAlertSentRef.current = false;
           console.warn("[quotes] Failed to send no-quote admin alert", error instanceof Error ? error.message : error);
         });
       }
-      if (!waitExpiredDialogShownRef.current) {
-        waitExpiredDialogShownRef.current = true;
-        showDialog({
-          title: "We are still finding a tailor",
-          message: "We are very sorry that you did not find a tailor yet. Do not worry, we are connecting you with a tailor shortly. Please wait, and sorry for the inconvenience.",
-          actions: [
-            {
-              label: "Go Home",
-              onPress: () => setScreen("home")
-            }
-          ]
-        });
-      }
     };
-    setWaitProgressPercent(1);
-    let didComplete = false;
-    let frameId = 0;
-    const tick = () => {
-      const startedAt = waitTimerStartedAtRef.current ?? Date.now();
-      const elapsedMs = Date.now() - startedAt;
-      const nextPercent = Math.min(100, (elapsedMs / (QUOTE_WAIT_SECONDS * 1000)) * 100);
-      setWaitProgressPercent(nextPercent);
-      if (nextPercent >= 100 && !didComplete) {
-        didComplete = true;
-        sendNoQuoteAlert();
-        return;
-      }
-      frameId = requestAnimationFrame(tick);
-    };
-    frameId = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(frameId);
-    };
-  }, [backendQuotes.length, draft.backendRequestId, hasLoadedQuotesOnce, token]);
+    tick();
+    const interval = setInterval(tick, 250);
+    return () => clearInterval(interval);
+  }, [backendQuotes.length, backendRequest?.createdAt, draft.backendRequestId, hasLoadedQuotesOnce, token, waitProgressComplete]);
 
   useEffect(() => {
     if (!liveQuote?.backendQuoteId || liveQuote.backendRequestId !== draft.backendRequestId) return;
@@ -7216,11 +7182,30 @@ function QuotesScreen({
     });
   }
 
+  const experience = quoteExperience(visibleQuotes.length, waitProgressComplete, showLateQuotes);
+  const displayedQuotes = experience === "quotes" ? visibleQuotes : [];
+
+  async function contactDarji(channel: "call" | "whatsapp") {
+    const url = channel === "call" ? ASSISTANCE_PHONE_URL : assistanceWhatsAppUrl(draft.backendRequestId);
+    const opened = await openAssistanceLink(url, (target) => Linking.openURL(target));
+    if (!opened) showDialog({
+      title: channel === "call" ? "Call Darji" : "Continue with Darji",
+      message: `Could not open ${channel === "call" ? "your phone dialer" : "WhatsApp or your browser"}. You can contact Darji at ${ASSISTANCE_PHONE}.`,
+      actions: [{ label: "OK" }]
+    });
+  }
+
+  if (!draft.backendRequestId) return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.pageContent}>
+    <Header title="Your Request" onHome={() => setScreen("home")} />
+    <Text style={styles.infoCopy}>Open your saved request from My Orders to check quotes or get booking assistance.</Text>
+    <RequestFlowCta label="View My Orders" onPress={() => setScreen("orders")} />
+  </ScrollView></SafeAreaView>;
+
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={[styles.pageContent, selectedQuote && { paddingBottom: 126 + insets.bottom }]}>
         <Header
-          title="Tailor Quotes"
+          title={experience === "assistance" ? "Your Request" : "Tailor Quotes"}
           onHome={() => setScreen("home")}
           right={(
             <Pressable style={styles.roundIconButton} onPress={() => setScreen("notifications")}>
@@ -7228,7 +7213,7 @@ function QuotesScreen({
             </Pressable>
           )}
         />
-        {(visibleQuotes.length > 0 || !hasLoadedQuotesOnce) ? <View style={styles.quotesSummaryCard}>
+        {(experience === "quotes" || !hasLoadedQuotesOnce) ? <View style={styles.quotesSummaryCard}>
           <View style={styles.quotesSummaryTop}>
             <View style={styles.quoteClockIcon}>
               <Ionicons name="time-outline" size={30} color={BRAND_ORANGE} />
@@ -7247,63 +7232,26 @@ function QuotesScreen({
           </View>
         </View> : null}
 
-        {visibleQuotes.length === 0 && hasLoadedQuotesOnce ? (
-          <View style={styles.quotesWaitingState}>
-            <View style={styles.quotesIllustration}>
-              <View style={styles.quotesRadarRingOuter} />
-              <View style={styles.quotesRadarRingMiddle} />
-              <View style={styles.quotesRadarRingInner} />
-              <View style={[styles.quotesCircleProgressArc, { transform: [{ rotate: circularProgressRotation }] }]}>
-                <View style={styles.quotesCircleProgressLine} />
-                <View style={styles.quotesCircleProgressDot} />
-              </View>
-              <View style={styles.quotesCircleSparkLeft} />
-              <View style={styles.quotesCircleSparkRight} />
-              <View style={styles.quotesRadarCenter}>
-                <Ionicons name="shirt-outline" size={58} color="#111111" />
-              </View>
-            </View>
-            <Text style={styles.quotesScanningTitle}>{waitProgressComplete ? "Connecting Directly" : "Searching for tailors..."}</Text>
-            <Text style={styles.quotesScanningSubtext}>{waitProgressComplete ? "We noticed you didn't get any tailor quotes, so we are connecting you with a tailor directly shortly. Hang tight!" : "We're finding the best tailors near you.\nNew quotes will appear here automatically."}</Text>
-            <View style={styles.quotesWaitClockBlock}>
-              <View style={styles.quotesWaitClockRow}>
-                <Ionicons name="time-outline" size={25} color={BRAND_ORANGE} />
-                <Text style={styles.quotesWaitClockText}>{waitTimeLabel}</Text>
-              </View>
-              <Text style={styles.quotesWaitClockLabel}>Estimated wait time</Text>
-            </View>
-            <View style={styles.quotesTimeline}>
-              <View style={styles.quotesTimelineBaseLine} />
-              <View style={[styles.quotesTimelineActiveLine, { width: waitProgressWidth }]} />
-              {[
-                ["Searching", 0],
-                ["Notifying tailors", 33],
-                ["Receiving quotes", 66],
-                ["Almost there", 100]
-              ].map(([label, threshold]) => {
-                const active = waitProgressPercent >= Number(threshold);
-                return (
-                <View key={label as string} style={styles.quotesTimelineStep}>
-                  <Text style={[styles.quotesTimelineText, active && styles.quotesTimelineTextActive]}>{label as string}</Text>
-                </View>
-                );
-              })}
-            </View>
-            <Pressable style={styles.quoteWaitingDetailsButton} onPress={() => setDetailsOpen(true)}>
-              <Text style={styles.quoteWaitingDetailsText}>View Details</Text>
-              <Ionicons name="chevron-forward" size={25} color="#ffffff" />
-            </Pressable>
-          </View>
-        ) : null}
+        {experience !== "quotes" && hasLoadedQuotesOnce ? <QuoteWaitingExperience
+          Text={Text}
+          assistance={experience === "assistance"}
+          progress={waitProgressPercent}
+          quoteCount={visibleQuotes.length}
+          received={Boolean(backendRequest?.id)}
+          onCall={() => void contactDarji("call")}
+          onWhatsApp={() => void contactDarji("whatsapp")}
+          onDetails={() => setDetailsOpen(true)}
+          onQuotes={() => setShowLateQuotes(true)}
+        /> : null}
 
-        {visibleQuotes.length > 0 ? (
+        {displayedQuotes.length > 0 ? (
           <View style={styles.quotesListHeader}>
             <Text style={styles.sectionTitle}>Tailor Quotes</Text>
             <Text style={styles.mutedSmall}>Favorites first · Then lowest price first</Text>
           </View>
         ) : null}
 
-        {visibleQuotes.map((quote, index) => {
+        {displayedQuotes.map((quote, index) => {
           const selected = selectedQuote?.id === quote.id;
           const isFavoriteTailor = (quote.tailorId && favoriteTailorIds.includes(quote.tailorId)) ||
                                    (quote.tailorProfile?.id && favoriteTailorIds.includes(quote.tailorProfile.id));
@@ -7408,7 +7356,7 @@ function QuotesScreen({
           );
         })}
 
-        {visibleQuotes.length > 0 ? (
+        {displayedQuotes.length > 0 ? (
           <Pressable style={styles.quoteActionRowButton} onPress={loadQuotes} disabled={loading || deleting || !draft.backendRequestId}>
             {loading ? <ActivityIndicator color={BRAND_ORANGE} /> : <Ionicons name="refresh-outline" size={27} color={BRAND_ORANGE} />}
             <View style={styles.profileRowText}>
@@ -7419,14 +7367,14 @@ function QuotesScreen({
           </Pressable>
         ) : null}
 
-        {draft.backendRequestId && onDeleteRequest ? (
+        {experience !== "assistance" && draft.backendRequestId && onDeleteRequest ? (
           <Pressable style={[styles.cancelOrderButton, { marginTop: selectedQuote ? 8 : 12, marginBottom: 20 }]} onPress={requestDeleteRequest} disabled={deleting}>
             <Ionicons name="trash-outline" size={20} color="#c24141" />
             <Text style={styles.cancelOrderText}>Delete Request</Text>
           </Pressable>
         ) : null}
       </ScrollView>
-      {selectedQuote ? (
+      {selectedQuote && experience === "quotes" ? (
         <Animated.View
           pointerEvents="box-none"
           style={[
@@ -7446,7 +7394,7 @@ function QuotesScreen({
       ) : null}
       <Modal visible={detailsOpen} transparent animationType="fade" onRequestClose={() => setDetailsOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.requestDetailsModal}>
+          <RNScrollView style={{ maxHeight: "85%", width: "100%", maxWidth: 390 }} contentContainerStyle={styles.requestDetailsModal}>
             <View style={styles.rowBetween}>
               <Text style={styles.profileName}>Request Details</Text>
               <Pressable style={styles.iconMiniButton} onPress={() => setDetailsOpen(false)}>
@@ -7486,7 +7434,7 @@ function QuotesScreen({
             })}
             <SummaryRow label="Delivery Timing" value={draft.urgency ?? "Not selected"} />
             <SummaryRow label="Pickup" value={draft.pickup || "Not selected"} />
-          </View>
+          </RNScrollView>
         </View>
       </Modal>
       <TailorProfileModal profile={profileTailor} onClose={() => setProfileTailor(undefined)} />
@@ -13728,7 +13676,7 @@ function AppContent() {
   if (screen === "clothIssue") return withAppChrome(<ClothIssueScreen draft={draft} setDraft={setDraft} setScreen={setScreen} stage="work" />);
   if (screen === "measurements") return withAppChrome(<ClothIssueScreen draft={draft} setDraft={setDraft} setScreen={setScreen} stage="measurements" />);
   if (screen === "orderSummary") return withAppChrome(<OrderSummaryScreen draft={draft} setDraft={setDraft} setScreen={setScreen} showDialog={setDialog} onCancelRequest={cancelRequest} />);
-  if (screen === "quotes") return withAppChrome(<QuotesScreen draft={draft} selectedQuote={selectedQuote} liveQuote={liveQuote} setSelectedQuote={setSelectedQuote} setScreen={setScreen} showDialog={setDialog} onDeleteRequest={() => deleteIncompleteRequest(draft.backendRequestId)} />);
+  if (screen === "quotes") return withAppChrome(<QuotesScreen key={draft.backendRequestId ?? "missing-request"} draft={draft} selectedQuote={selectedQuote} liveQuote={liveQuote} setSelectedQuote={setSelectedQuote} setScreen={setScreen} showDialog={setDialog} onDeleteRequest={() => deleteIncompleteRequest(draft.backendRequestId)} />);
   if (screen === "confirmOrder" && selectedQuote) return withAppChrome(<ConfirmOrderScreen quote={selectedQuote} draft={draft} setDraft={setDraft} setScreen={setScreen} onPlaceOrder={placeOrder} isPlacingOrder={Boolean(checkoutPaymentMethod)} onDeleteRequest={() => deleteIncompleteRequest(selectedQuote.backendRequestId ?? draft.backendRequestId)} />);
   if (screen === "orderDetails" && activeOrderForCustomer) return withAppChrome(<OrderDetailsScreenV2 order={activeOrderForCustomer} onUpdateOrder={updateOrder} onRequestCancel={requestCancelOrder} setScreen={setScreen} />);
   if (screen === "trackOrder" && activeOrderForCustomer) {

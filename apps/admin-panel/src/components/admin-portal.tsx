@@ -11090,7 +11090,7 @@ function AssistedCreateOrderDialog({ coupons, customers, onComplete, open, setOp
                 return <Panel key={item.id} className="space-y-4"><div className="flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-widest text-orange-500">Clothing item {itemIndex + 1}</p><h3 className="mt-1 text-lg font-bold text-[var(--deep)]">Photos and tailoring details</h3></div><button className="rounded-xl p-2 text-rose-600 disabled:opacity-30" disabled={items.length === 1} onClick={() => setItems((current) => current.filter((entry) => entry.id !== item.id))}><Trash2 size={18} /></button></div>
                   <div className="grid gap-4 md:grid-cols-2"><Field label="Photos / videos (required)"><input accept="image/*,video/*" className="block w-full rounded-xl border border-[var(--panel-border)] bg-white p-3 text-sm" multiple type="file" onChange={(event) => setMediaFiles(item.id, Array.from(event.target.files ?? []))} /><p className="mt-1 text-xs text-[var(--muted)]">Photos: max 5 MB each · Videos: max 50 MB each · Up to 20 files.</p>{item.mediaFiles.length ? <p className="mt-1 text-xs font-semibold text-[var(--muted)]">{item.mediaFiles.length} selected</p> : null}{item.mediaError ? <p className="mt-2 text-xs font-semibold text-rose-600">{item.mediaError}</p> : null}</Field><Field label="Voice clips (optional)"><input accept="audio/*" className="block w-full rounded-xl border border-[var(--panel-border)] bg-white p-3 text-sm" multiple type="file" onChange={(event) => setVoiceFiles(item.id, Array.from(event.target.files ?? []))} /><div className="mt-2 flex flex-wrap items-center gap-2"><button className={cn("inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 text-sm font-bold", recordingItemId === item.id ? "border-rose-300 bg-rose-50 text-rose-700" : "border-orange-300 bg-orange-50 text-orange-700")} disabled={Boolean(recordingItemId && recordingItemId !== item.id)} onClick={() => recordingItemId === item.id ? stopVoiceRecording() : void startVoiceRecording(item.id)} type="button">{recordingItemId === item.id ? <Square size={15} /> : <Mic size={16} />}{recordingItemId === item.id ? `Stop recording (${recordingSeconds}s)` : "Record voice"}</button><span className="text-xs text-[var(--muted)]">or upload · max 50 MB each · up to 3</span></div>{item.voiceFiles.length ? <div className="mt-2 space-y-1">{item.voiceFiles.map((file, fileIndex) => <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs" key={`${file.name}-${file.lastModified}-${fileIndex}`}><span className="min-w-0 truncate">{file.name} · {fileSizeLabel(file.size)}</span><button className="shrink-0 font-bold text-rose-600" onClick={() => setVoiceFiles(item.id, item.voiceFiles.filter((_, index) => index !== fileIndex))} type="button">Remove</button></div>)}</div> : null}{item.voiceError ? <p className="mt-2 text-xs font-semibold text-rose-600">{item.voiceError}</p> : null}</Field></div>
                   <Field label="What does the customer need?"><textarea className="min-h-24 w-full rounded-xl border border-[var(--panel-border)] bg-white px-4 py-3" maxLength={1000} placeholder="Describe the fit, repair, design and special instructions" value={item.description} onChange={(event) => updateItem(item.id, { description: event.target.value })} /></Field>
-                  <div className="grid gap-4 md:grid-cols-3"><Field label="Gender / fit"><select className="h-12 w-full rounded-xl border border-[var(--panel-border)] bg-white px-3" value={item.gender} onChange={(event) => updateItem(item.id, { gender: event.target.value, clothType: "" })}><option value="">Select</option>{GENDER_FIT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field><Field label="Garment type"><select className="h-12 w-full rounded-xl border border-[var(--panel-border)] bg-white px-3" value={item.clothType} onChange={(event) => updateItem(item.id, { clothType: event.target.value })}><option value="">Select</option>{garments.map((garment) => <option key={garment} value={garment}>{garment}</option>)}</select></Field><Field label="Service type"><select className="h-12 w-full rounded-xl border border-[var(--panel-border)] bg-white px-3" value={item.workType} onChange={(event) => updateItem(item.id, { workType: event.target.value, selectedWorkItems: [], otherWorkDescription: "" })}><option value="">Select</option>{SERVICE_CATEGORIES.map((category) => <option key={category.id} value={category.label}>{category.label}</option>)}</select></Field></div>
+                  <div className="grid gap-4 md:grid-cols-3"><Field label="Gender"><select className="h-12 w-full rounded-xl border border-[var(--panel-border)] bg-white px-3" value={item.gender} onChange={(event) => updateItem(item.id, { gender: event.target.value, clothType: "" })}><option value="">Select</option>{GENDER_FIT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field><Field label="Garment type"><select className="h-12 w-full rounded-xl border border-[var(--panel-border)] bg-white px-3" value={item.clothType} onChange={(event) => updateItem(item.id, { clothType: event.target.value })}><option value="">Select</option>{garments.map((garment) => <option key={garment} value={garment}>{garment}</option>)}</select></Field><Field label="Service type"><select className="h-12 w-full rounded-xl border border-[var(--panel-border)] bg-white px-3" value={item.workType} onChange={(event) => updateItem(item.id, { workType: event.target.value, selectedWorkItems: [], otherWorkDescription: "" })}><option value="">Select</option>{SERVICE_CATEGORIES.map((category) => <option key={category.id} value={category.label}>{category.label}</option>)}</select></Field></div>
                   {item.workType === "Other" ? <Field label="Other work details"><input className="h-12 w-full rounded-xl border border-[var(--panel-border)] bg-white px-4" value={item.otherWorkDescription} onChange={(event) => updateItem(item.id, { otherWorkDescription: event.target.value })} /></Field> : workOptions.length ? <div><p className="mb-2 text-sm font-semibold">Select work</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{workOptions.map((work) => <label key={work} className={cn("flex min-h-12 items-center gap-3 rounded-xl border px-3 text-sm font-semibold", item.selectedWorkItems.includes(work) ? "border-orange-400 bg-orange-50" : "border-[var(--panel-border)] bg-white")}><input checked={item.selectedWorkItems.includes(work)} type="checkbox" onChange={(event) => updateItem(item.id, { selectedWorkItems: event.target.checked ? [...item.selectedWorkItems, work] : item.selectedWorkItems.filter((entry) => entry !== work) })} />{work}</label>)}</div></div> : null}
                   <div><p className="mb-2 text-sm font-semibold">Measurement method</p><div className="grid gap-2 sm:grid-cols-3">{([['MANUAL','Upload / enter measurements'],['SAMPLE','Use sample garment'],['HOME','Home measurement visit']] as const).map(([value, label]) => <button className={cn("rounded-xl border px-4 py-3 text-left text-sm font-semibold", item.measurementMode === value ? "border-orange-500 bg-orange-50 text-orange-700" : "border-[var(--panel-border)] bg-white")} key={value} onClick={() => updateItem(item.id, { measurementMode: value })} type="button">{label}</button>)}</div></div>
                   {item.measurementMode === "MANUAL" ? <Field label="Measurements / notes"><textarea className="min-h-24 w-full rounded-xl border border-[var(--panel-border)] bg-white px-4 py-3" placeholder={'One per line, for example:\nChest: 40 in\nWaist: 34 in'} value={item.measurementNotes} onChange={(event) => updateItem(item.id, { measurementNotes: event.target.value })} /></Field> : null}
@@ -11349,12 +11349,10 @@ function OrderDetailDialog({
 }) {
   const [nextStatus, setNextStatus] = useState(order?.status ?? "ORDER_PLACED");
   const [noteDraft, setNoteDraft] = useState("");
-  const [expandedItem, setExpandedItem] = useState<number | null>(null);
   const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
   const [quoteDraft, setQuoteDraft] = useState({ price: "", estimatedDays: "", estimatedHours: "", message: "" });
   const queryClient = useQueryClient();
   const overviewRef = useRef<HTMLDivElement>(null);
-  const instructionsRef = useRef<HTMLDivElement>(null);
   const notesRef = useRef<HTMLDivElement>(null);
   const invoiceRef = useRef<HTMLDivElement>(null);
   const mediaRef = useRef<HTMLDivElement>(null);
@@ -11363,7 +11361,6 @@ function OrderDetailDialog({
   useEffect(() => {
     setNextStatus(order?.status ?? "ORDER_PLACED");
     setNoteDraft("");
-    setExpandedItem(null);
     setEditingQuoteId(null);
   }, [order]);
 
@@ -11433,6 +11430,13 @@ function OrderDetailDialog({
                 </div>
               </div>
               <div className="space-y-4 p-5">
+                {order.status === "CANCELLED" ? <section aria-label="Cancellation reason" className="rounded-2xl border border-rose-200 bg-rose-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="text-sm font-bold text-rose-900">Order cancelled: reason</h4><ActionButton variant="secondary" onClick={onEditCancellationReason}>Add or edit reason</ActionButton></div>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-sm text-rose-900">{order.request?.cancellationReason?.trim() || order.cancellationReason?.trim() || "No cancellation reason recorded."}</p>
+                  {order.request?.cancelledAt || order.cancelledAt ? <p className="mt-2 text-xs text-rose-700">{formatDate(order.request?.cancelledAt || order.cancelledAt, true)}</p> : null}
+                </section> : null}
+                <CustomerOrderDetails order={order} />
+
                 <Panel className="rounded-2xl p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div><h4 className="text-sm font-bold text-[var(--deep)]">Order OTPs by stage</h4><p className="mt-1 text-xs text-[var(--muted)]">Generated handoff codes appear beside their stage. Stages without a delivery task yet stay pending.</p></div>
@@ -11502,33 +11506,7 @@ function OrderDetailDialog({
                     </Panel>
                   ) : null}
 
-                <Panel className="rounded-2xl p-4">
-                  <h4 className="text-sm font-bold text-[var(--deep)]">Order Items</h4>
-                  <div className="mt-4 space-y-3">
-                    {(order.items ?? []).map((item, index) => (
-                      <div key={`${item.serviceId}-${index}`} className="overflow-hidden rounded-2xl border border-[var(--panel-border)] bg-[#fbfdff]">
-                        <button className="flex w-full items-start justify-between gap-4 px-4 py-3 text-left transition hover:bg-orange-50/60" onClick={() => setExpandedItem(expandedItem === index ? null : index)} type="button">
-                          <div>
-                            <p className="text-[10px] font-bold uppercase tracking-wide text-orange-500">Item {index + 1}</p>
-                            <p className="mt-1 font-medium">{item.service?.name ?? item.workType ?? "Service item"}</p>
-                            <p className="mt-1 text-sm text-[var(--muted)]">{item.gender ? `${formatStatus(item.gender)} / ` : ""}{item.clothType ?? item.service?.category?.name ?? "General"} / Qty {item.quantity}</p>
-                          </div>
-                          <span className="flex items-center gap-3"><span className="text-sm font-medium">{formatCurrency(item.price ?? item.service?.price ?? 0)}</span>{expandedItem === index ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
-                        </button>
-                        {expandedItem === index ? <OrderItemDetail item={item} index={index} /> : null}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mt-4 space-y-2 border-t border-[#efe3d0] pt-3 text-xs"><div className="flex justify-between text-[var(--muted)]"><span>Subtotal</span><span>{formatCurrency(order.subtotal ?? order.totalAmount)}</span></div><div className="flex justify-between text-[var(--muted)]"><span>Discount</span><span>-{formatCurrency(order.discount ?? 0)}</span></div><div className="flex justify-between border-t border-[#efe3d0] pt-2 font-bold text-[var(--deep)]"><span>Order Total</span><span>{formatCurrency(order.totalAmount)}</span></div></div>
-                </Panel>
                 </div>
-
-                {order.instructions ? (
-                  <Panel ref={instructionsRef}>
-                    <h4 className="text-lg font-semibold">Instructions</h4>
-                    <p className="mt-3 text-sm text-[var(--muted)]">{order.instructions}</p>
-                  </Panel>
-                ) : null}
 
                 <Panel className="rounded-2xl p-4">
                   <div className="flex items-start justify-between gap-3"><div><h4 className="text-lg font-semibold">Tailor quotes</h4><p className="mt-1 text-sm text-[var(--muted)]">Every quote received for this request, linked to the tailor profile.</p></div><Badge tone="slate">{quotesQuery.data?.length ?? 0} quotes</Badge></div>
@@ -11803,19 +11781,45 @@ function OrderDetailDialog({
   );
 }
 
+function CustomerOrderDetails({ order }: { order: Order }) {
+  const request = order.request as TailoringRequest | undefined;
+  const items = request?.items?.length ? request.items : order.items ?? [];
+  return <Panel className="rounded-2xl p-4">
+    <h4 className="text-lg font-bold text-[var(--deep)]">Order details: Customer submission</h4>
+    <p className="mt-1 text-sm text-[var(--muted)]">Customer choices, instructions, measurements and uploads, grouped by garment.</p>
+    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <DetailBox label="Delivery type" value={formatStatus(order.deliveryMode || request?.deliveryMode || request?.urgency || "Not recorded")} />
+      {request?.pickupAddress ? <DetailBox label="Pickup address" value={request.pickupAddress} /> : null}
+    </div>
+    {order.instructions ? <div className="mt-4 rounded-xl bg-orange-50 p-4"><p className="text-xs font-bold">Order instructions</p><p className="mt-2 whitespace-pre-wrap break-words text-sm">{order.instructions}</p></div> : null}
+    <div className="mt-4 space-y-4">
+      {items.map((item, index) => <section className="overflow-hidden rounded-2xl border border-[var(--panel-border)]" key={item.id || index}>
+        <div className="bg-orange-50/60 px-4 py-3"><h5 className="font-bold">Item {index + 1}: {item.clothType || item.service?.name || item.workType || "Garment"}</h5></div>
+        <OrderItemDetail item={item} index={index} />
+      </section>)}
+      {!items.length && !request ? <p className="text-sm text-[var(--muted)]">No customer item details recorded.</p> : null}
+      {request ? <details className="overflow-hidden rounded-2xl border border-[var(--panel-border)]" open={!items.length}>
+        <summary className="cursor-pointer bg-slate-50 px-4 py-3 text-sm font-semibold">Request-level details and uploads</summary>
+        <OrderItemDetail item={{ ...request, serviceId: "request", quantity: request.itemCount ?? 1 }} index={0} />
+      </details> : null}
+    </div>
+  </Panel>;
+}
+
 function OrderItemDetail({ item, index }: { item: OrderItem; index: number }) {
   const customerMedia = [
-    ...(item.media ?? []).map((media) => ({ ...media, label: "Customer garment photo" })),
-    ...(item.sampleMedia ?? []).map((media) => ({ ...media, label: "Sample garment photo" })),
-    ...(item.designMedia ?? []).map((media) => ({ ...media, label: "Design / reference photo" })),
-    ...(item.referenceImageUrl ? [{ url: item.referenceImageUrl, resourceType: "image", label: "Reference image" }] : [])
+    ...(item.media ?? []).map((media) => ({ ...media, label: "Customer garment upload" })),
+    ...(item.sampleMedia ?? []).map((media) => ({ ...media, label: "Sample garment upload" })),
+    ...(item.designMedia ?? []).map((media) => ({ ...media, label: "Design / reference upload" })),
+    ...(item.referenceImageUrl ? [{ url: item.referenceImageUrl, resourceType: "image", label: "Reference image" }] : []),
+    ...(item.measurement?.imageUrl ? [{ url: item.measurement.imageUrl, resourceType: "image", label: "Measurement photo" }] : [])
   ];
   const measurementType = item.homeMeasurementBooked
     ? "Tailor home measurement"
     : item.sampleProvided
       ? "Sample garment"
-      : item.measurement?.label || (Object.keys(item.measurement?.fields ?? {}).length || item.measurementNotes ? "Customer measurements" : "Not specified");
-  return <div className="border-t border-[#efe3d0] bg-white px-4 py-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><DetailBox label="Gender / fit" value={formatStatus(item.gender ?? "Not specified")} /><DetailBox label="Garment type" value={item.clothType ?? item.service?.category?.name ?? "Not specified"} /><DetailBox label="Service type" value={item.workType ?? item.serviceCategory ?? item.service?.name ?? "Not specified"} /><DetailBox label="Selected work" value={item.selectedWorkItems?.length ? item.selectedWorkItems.join(", ") : item.otherWorkDescription ?? "Not specified"} /><DetailBox label="Measurement type" value={measurementType} note={item.preferredMeasurementSlot ? `Visit slot: ${item.preferredMeasurementSlot}` : undefined} /><DetailBox label="Quantity" value={String(item.quantity ?? 1)} /></div><div className="mt-4 rounded-xl bg-[#fff8ed] p-4"><p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">Customer description</p><p className="mt-2 whitespace-pre-wrap text-sm text-[var(--deep)]">{item.description ?? item.instructions ?? "No description provided for this item."}</p>{item.measurementNotes ? <p className="mt-3 border-t border-orange-100 pt-3 text-sm text-[var(--muted)]"><strong className="text-[var(--deep)]">Measurement notes:</strong> {item.measurementNotes}</p> : null}</div>{Object.keys(item.measurement?.fields ?? {}).length ? <div className="mt-4"><p className="text-xs font-bold text-[var(--deep)]">Recorded measurements</p><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{Object.entries(item.measurement?.fields ?? {}).map(([label, value]) => <div className="rounded-xl border border-[var(--panel-border)] bg-[#fbfdff] px-3 py-2" key={label}><p className="text-[10px] uppercase text-[var(--muted)]">{formatStatus(label)}</p><p className="mt-1 text-sm font-bold">{String(value)}</p></div>)}</div></div> : null}{item.voiceNotes?.length ? <div className="mt-4"><p className="text-xs font-bold text-[var(--deep)]">Customer voice recordings</p><div className="mt-2 space-y-2">{item.voiceNotes.map((voice, voiceIndex) => <div className="rounded-xl border border-[var(--panel-border)] bg-[#fbfdff] p-3" key={`${voice.url}-${voiceIndex}`}><p className="mb-2 text-[11px] font-semibold text-[var(--muted)]">{voice.originalName || `Item ${index + 1} voice note ${voiceIndex + 1}`}</p><audio className="h-10 w-full" controls preload="none" src={voice.url} /></div>)}</div></div> : null}{customerMedia.length ? <div className="mt-4"><p className="text-xs font-bold text-[var(--deep)]">Item photos and references</p><div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{customerMedia.map((media, mediaIndex) => <a className="overflow-hidden rounded-xl border border-[var(--panel-border)] bg-[#fbfdff]" href={media.url} key={`${media.url}-${mediaIndex}`} rel="noopener noreferrer" target="_blank"><img alt={media.label} className="aspect-video w-full object-cover" src={media.url} /><div className="px-3 py-2"><p className="text-xs font-bold">{media.label}</p><p className="mt-0.5 truncate text-[10px] text-[var(--muted)]">{media.originalName || `Item ${index + 1}`}</p></div></a>)}</div></div> : null}</div>;
+      : item.measurement?.label || (Object.keys(item.measurement?.fields ?? {}).length || item.measurementNotes || item.measurement?.imageUrl ? "Customer measurements" : "Not specified");
+  return <div className="border-t border-[#efe3d0] bg-white px-4 py-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><DetailBox label="Gender / fit" value={formatStatus(item.gender ?? "Not specified")} /><DetailBox label="Garment type" value={item.clothType ?? item.service?.category?.name ?? "Not specified"} /><DetailBox label="Service type" value={item.workType ?? item.serviceCategory ?? item.service?.name ?? "Not specified"} /><DetailBox label="Selected work" value={item.selectedWorkItems?.length ? item.selectedWorkItems.join(", ") : "Not specified"} /><DetailBox label="Additional work details" value={item.otherWorkDescription || "Not provided"} /><DetailBox label="Measurement type" value={measurementType} note={item.preferredMeasurementSlot ? `Visit slot: ${item.preferredMeasurementSlot}` : undefined} /><DetailBox label="Quantity" value={String(item.quantity ?? 1)} /></div><div className="mt-4 rounded-xl bg-[#fff8ed] p-4"><p className="text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">Customer description</p><p className="mt-2 whitespace-pre-wrap text-sm text-[var(--deep)]">{item.description || item.instructions || "No description provided for this item."}</p>{item.instructions && item.instructions !== item.description ? <p className="mt-3 whitespace-pre-wrap text-sm"><strong>Item instructions:</strong> {item.instructions}</p> : null}{item.measurementNotes ? <p className="whitespace-pre-wrap mt-3 border-t border-orange-100 pt-3 text-sm text-[var(--muted)]"><strong className="text-[var(--deep)]">Measurement notes:</strong> {item.measurementNotes}</p> : null}</div>{Object.keys(item.measurement?.fields ?? {}).length ? <div className="mt-4"><p className="text-xs font-bold text-[var(--deep)]">Recorded measurements</p><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{Object.entries(item.measurement?.fields ?? {}).map(([label, value]) => <div className="rounded-xl border border-[var(--panel-border)] bg-[#fbfdff] px-3 py-2" key={label}><p className="text-[10px] uppercase text-[var(--muted)]">{formatStatus(label)}</p><p className="mt-1 text-sm font-bold">{String(value)}</p></div>)}</div></div> : null}{item.voiceNotes?.length ? <div className="mt-4"><p className="text-xs font-bold text-[var(--deep)]">Customer voice recordings</p><div className="mt-2 space-y-2">{item.voiceNotes.map((voice, voiceIndex) => <div className="rounded-xl border border-[var(--panel-border)] bg-[#fbfdff] p-3" key={`${voice.url}-${voiceIndex}`}><p className="mb-2 text-[11px] font-semibold text-[var(--muted)]">{voice.originalName || `Item ${index + 1} voice note ${voiceIndex + 1}`}</p><audio className="h-10 w-full" controls preload="none" src={voice.url} /></div>)}</div></div> : null}{customerMedia.length ? <div className="mt-4"><p className="text-xs font-bold text-[var(--deep)]">Item photos and references</p><div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{customerMedia.map((media, mediaIndex) => <div className="overflow-hidden rounded-xl border border-[var(--panel-border)] bg-[#fbfdff]" key={`${media.url}-${mediaIndex}`}>{media.resourceType === "video" ? <video aria-label={media.label} className="aspect-video w-full bg-slate-900 object-contain" controls preload="metadata" src={media.url} /> : <a href={media.url} rel="noopener noreferrer" target="_blank"><img loading="lazy" alt={media.label} className="aspect-video w-full object-contain" src={media.url} /></a>}<div className="px-3 py-2"><p className="text-xs font-bold">{media.label}</p><p className="mt-0.5 break-words text-[10px] text-[var(--muted)]">{media.originalName || `Item ${index + 1}`}</p><a className="mt-2 inline-block text-xs font-semibold text-orange-700 underline" href={media.url} rel="noopener noreferrer" target="_blank">Open original</a></div></div>)}</div></div> : null}</div>;
 }
 
 function OrderDrawerSummary({ detail, icon: Icon, label, onClick, value }: { detail: string; icon: ComponentType<{ size?: number }>; label: string; onClick?: () => void; value: string }) {
